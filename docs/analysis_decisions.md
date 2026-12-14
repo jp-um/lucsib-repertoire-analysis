@@ -76,7 +76,7 @@ Review candidate distance measures and score distributions before choosing thres
 
 ## DEC-012 | Round 4 comparisons
 
-14 December 2026 · **Provisional**
+14 December 2026 · **Superseded** by [DEC-014](#dec-014)
 
 Start with Exp1 using exact matching. The order fixes the meaning of each directional difference.
 
@@ -94,3 +94,50 @@ H460 is Batch 2a BC03, huAEC is Batch 1 BC12, and H460 PCNB is Batch 1 BC09. Bat
 14 December 2026 · **Accepted**
 
 Commit generic code, documentation, and synthetic tests. Keep supplier files, actual antibody sequences, sample-level count tables, unpublished numerical results, figures, and credentials outside public Git history. Check staged changes, including notebook outputs, before committing.
+
+<a id="dec-014"></a>
+
+## DEC-014 | Confirm the round 4 comparisons
+
+14 December 2026 · **Accepted**
+
+This replaces DEC-012. Compare the following sets in the stated order so that the direction of each difference is explicit. Start with exact matching in Exp1.
+
+| Experiment | Set A | Set B |
+| --- | --- | --- |
+| Exp1 | H460 | huAEC |
+| Exp2 | H460 | H460 PCNB |
+| Exp3 | H460 ∪ H460 PCNB | huAEC |
+| Exp4 | huAEC | H460 PCNB |
+
+Use H460 from Batch 2a BC03, H460 PCNB from Batch 1 BC09, and huAEC from Batch 1 BC12. For Exp3, count a pair found in both H460 samples once in the union. Retain the source labels, read counts, and relative frequencies for each sample separately so that the union preserves their provenance.
+
+## DEC-015 | Distinguish pipeline counts from plotting counts
+
+14 December 2026 · **Accepted**
+
+Use `01_qc/pipeline_stats.tsv` for attrition and check the final counts against the filtered FASTQ files with SeqKit. [NanoPlot 1.48.0](https://github.com/wdecoster/NanoPlot/blob/v1.48.0/nanoplot/filteroptions.py) excludes reads shorter than 20 bp with mean quality above Q30 from its post-filtering summaries. This reporting step leaves the FASTQ inputs unchanged.
+
+The primary QC run uses Filtlong with a 1,000 bp minimum and a 90% retention target measured in bases. The shortest retained read can exceed the minimum. Report actual retention for each sample. The 800 bp sensitivity analysis and confirmation of supplier filtering remain open under DEC-003.
+
+## DEC-016 | Interpret read-length peaks cautiously
+
+14 December 2026 · **Accepted**
+
+Use length distributions to describe the samples. Peak membership alone cannot establish insert identity, an intact reading frame, or antibody display. Report the fraction of reads in a peak with its window and denominator. Do not equate that fraction in round 4 with the original library’s cloning efficiency.
+
+The [canine library paper](https://doi.org/10.1016/j.crmeth.2025.101008) distinguishes holding vectors from the assembled construct in Figure 2. Its ligation estimate used sequence evidence from a library aliquot. The identity of the supplied map and its applicability to both sequencing batches remain unresolved.
+
+## DEC-017 | Preserve and verify the corrected reference
+
+14 December 2026 · **Accepted**
+
+Keep the [pinned reference checkout](https://github.com/MikolajKocikowski/covid-scfv-publication/tree/faea81906f0509cb4e375e83cd44fff7f9a62567/for_igblast) unchanged. Use a shared working copy for all comparisons. Apply the [lambda V-region correction](../steps/00_download/correct_v_regions.py) in a separate file before activating it. Retain the original for comparison. The Exp1 checks confirmed equal line counts, changes confined to IGLV records in the diff, and identical SHA-256 digests for the corrected and active files.
+
+## DEC-018 | Record the image used for read orientation
+
+14 December 2026 · **Accepted**
+
+Use `ghcr.io/mikolajkocikowski/seq2scfv-unofficial-updated:1.2` for Exp1 orientation. Its seq2scfv revision matches the [pinned commit](../config/settings.env), and IgBLAST is version 1.20.0. The installed SeqKit reports 2.3.0 while the Dockerfile specifies 2.3.1. The [orientation script](../steps/02_preprocess/run_preprocess.sh) does not call SeqKit. This check covers orientation only. Record the image ID with the local run outputs.
+
+**Exp1 checkpoint, 14 December 2026.** Primary QC and reference preparation are complete. Step 02 remains unverified. Check that each oriented FASTA contains the same read identifiers and counts as its filtered FASTQ before proceeding to annotation.
