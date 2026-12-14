@@ -38,7 +38,15 @@ Use this file as the single record of the comparative analysis. Append a dated e
 | Step 02 inputs | `01_qc/2_filtered/reads/` |
 | Active reference and backups | `$TOOLS/germlines/dog/internal_data/dog/dog.ndm.imgt` and its `.original` and `.corrected` copies |
 
-**Next step.** Step 02 was prepared. Its completion has not been verified. Review `02_preprocess_run.log` and compare the read identifiers and counts in each oriented FASTA with its filtered FASTQ before annotation. The supplier’s processing settings and the provenance of the plasmid map remain open questions.
+#### Step 02 | Read orientation and verification
+
+**14 December 2026 · Completed.** Ran [run_preprocess.sh](../steps/02_preprocess/run_preprocess.sh) on both filtered FASTQ files with 20 threads, the corrected reference (DEC-017), and the image recorded in DEC-018. The script processed each sample in turn. The console log is `02_preprocess_run.log`, and the two oriented FASTA files are in `02_preprocess/`.
+
+- For each sample, SeqKit reported the same read count, total bases, length summaries, N50, and GC percentage before and after orientation. FASTA carries no per-base quality scores, so Q20 and Q30 were excluded from the comparison.
+- Extracted identifiers with `seqkit seq -n -i`, sorted them with `LC_ALL=C sort` without deduplication, and compared the two lists with `diff -q`. Both samples passed, including identifier multiplicities.
+- These checks establish read retention and consistency of the summaries. They do not independently establish the strand assignment of each read.
+
+**Next step.** Prepare Step 03 (scFv annotation). Unlike Step 02, this stage calls SeqKit. Check the image version discrepancy in DEC-018 before running it. The supplier’s processing settings and the provenance of the plasmid map remain open questions.
 
 ## Analysis decisions
 
