@@ -1,6 +1,48 @@
-# LUCSIB repertoire analysis decisions
+# LUCSIB repertoire analysis lab notebook
 
-This is the single decision log for the comparative analysis. The [pipeline methods](methods.md) describe implementation. This log records why we chose each approach and what remains open. Acceptance records a decision, not completion of an analysis.
+[Lab entries](#lab-entries) · [Analysis decisions](#analysis-decisions) · [Pipeline methods](methods.md)
+
+Use this file as the single record of the comparative analysis. Append a dated entry after each work session, including the experiment, work performed, observations, checks, output locations, unresolved questions, and next step. Link decisions by ID. Keep raw data, sequences, unpublished numerical results, and private correspondence out of this public notebook (DEC-013).
+
+## Lab entries
+
+### 14 December 2026 | Exp1 | Round 4 H460 versus huAEC
+
+**Objective.** Establish comparable inputs for the exact paired CDR3 comparison. The first deliverables will be the shared, H460-only, and huAEC-only sequence tables. All four comparisons were confirmed today, including the union for Exp3 (DEC-014).
+
+**Where the work took place.** Ran the analysis locally on Ubuntu 24.04.5 LTS using Docker. The shell environment file `env.sh` sets the project paths. `$REPO` points to the fork, `$DATA` to the supplier files, `$TOOLS` to shared references, and `$EXP` to `experiments/exp01`. Paths below are relative to `$EXP` unless specified otherwise.
+
+#### Work completed
+
+1. **Set up the experiment.** Configured the fork as `origin` and Dimos’s repository as `upstream`. Confirmed both branches initially matched at `1faae33`. Created the local experiment directories. Decompressed Batch 2a BC03 (H460 R4) and Batch 1 BC12 (huAEC R4) into `inputs/`, preserving the supplier files. SeqKit read counts, total bases, and length summaries agreed with those from the compressed inputs.
+2. **Checked read lengths.** The original H460 length export contained FASTQ quality tags. Regenerated the lengths from the sequence lines for both samples and verified the totals against SeqKit. Compared histograms and cumulative distributions for all supplied reads and after applying common 800 bp and 1,000 bp thresholds. These were summaries of supplied lengths. The full 800 bp QC sensitivity run remains outstanding (DEC-003).
+3. **Ran Step 01.** Built `lucsib-scfv-qc` from the repository Dockerfile and verified SeqKit 2.14.0, Porechop 0.2.4, Filtlong 0.3.1, NanoPlot 1.48.0, and MultiQC 1.25.1. Ran [run_qc.sh](../steps/01_qc/run_qc.sh) with two concurrent jobs and ten threads per job. Checked the stage counts against SeqKit statistics for both filtered FASTQ files. Located all six NanoPlot reports and the MultiQC summary.
+4. **Investigated reporting differences.** Compared the extra H460 NanoPlot summaries with the pipeline counts. NanoPlot’s internal short-read exclusion explains the discrepancy (DEC-015). The QC script removed intermediate cleaned and trimmed FASTQs as designed. Retained the original inputs, filtered reads, logs, and reports.
+5. **Reviewed plasmid information.** Compared the read-length peaks with the supplied circular SnapGene map, the pilot study’s expected plasmid sizes, and the published canine library description (DEC-016). Reviewed the supplier correspondence for evidence of batch-specific preprocessing.
+6. **Prepared the reference for Step 02.** Verified the pinned reference revision and compared the fresh working copy with the checkout using `diff -qr`. Ran [correct_v_regions.py](../steps/00_download/correct_v_regions.py) with AntPack 0.3.8.5, compared the changed records, and activated the corrected file. Verified that the active and corrected copies had identical SHA-256 digests and that the original backup differed (DEC-017). Checked the local image against the orientation script’s dependencies (DEC-018).
+
+#### Observations and limitations
+
+- H460 contained a larger proportion of short reads. The difference persisted under common length cutoffs. The abrupt lower bound in huAEC warrants clarification from the supplier. The available correspondence does not establish its cause.
+- Most read loss occurred at the Filtlong stage. Unequal retained read counts make sampling depth important when interpreting apparent sample exclusivity. The number of usable paired observations is still unknown.
+- Both samples showed two prominent read-length peaks. The larger peak was consistent with the expected size reported for the pilot. The identity of each population remains unverified. Peak proportions alone cannot establish cloning efficiency.
+
+#### Local evidence
+
+| Check | Files or directories |
+| --- | --- |
+| Input and software provenance | `input_checksums.sha256`, `git_revision.txt`, `qc_image_id.txt` |
+| QC execution and attrition | `01_qc_run.log`, `01_qc/pipeline_stats.tsv` |
+| Detailed QC | `01_qc/{0_cleaned,1_trimmed,2_filtered}/nanoplot/` |
+| Consolidated QC | `01_qc/3_multiqc/multiqc_report.html` |
+| Step 02 inputs | `01_qc/2_filtered/reads/` |
+| Active reference and backups | `$TOOLS/germlines/dog/internal_data/dog/dog.ndm.imgt` and its `.original` and `.corrected` copies |
+
+**Next step.** Step 02 was prepared. Its completion has not been verified. Review `02_preprocess_run.log` and compare the read identifiers and counts in each oriented FASTA with its filtered FASTQ before annotation. The supplier’s processing settings and the provenance of the plasmid map remain open questions.
+
+## Analysis decisions
+
+Each decision explains why an approach was chosen. An accepted decision does not imply that the corresponding experiment has been completed.
 
 When a decision changes, mark the original entry **Superseded**, link to its replacement, and append a dated entry explaining the change. Use **Provisional** for a working choice awaiting review and **Pending** for an unresolved question.
 
@@ -139,5 +181,3 @@ Keep the [pinned reference checkout](https://github.com/MikolajKocikowski/covid-
 14 December 2026 · **Accepted**
 
 Use `ghcr.io/mikolajkocikowski/seq2scfv-unofficial-updated:1.2` for Exp1 orientation. Its seq2scfv revision matches the [pinned commit](../config/settings.env), and IgBLAST is version 1.20.0. The installed SeqKit reports 2.3.0 while the Dockerfile specifies 2.3.1. The [orientation script](../steps/02_preprocess/run_preprocess.sh) does not call SeqKit. This check covers orientation only. Record the image ID with the local run outputs.
-
-**Exp1 checkpoint, 14 December 2026.** Primary QC and reference preparation are complete. Step 02 remains unverified. Check that each oriented FASTA contains the same read identifiers and counts as its filtered FASTQ before proceeding to annotation.
