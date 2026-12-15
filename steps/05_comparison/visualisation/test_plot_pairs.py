@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
-from plot_pairs import distance, hill, rare, read_counts
+from plot_pairs import distance, hill, rare, read_counts, profile, subsample
 
 
 class Tests(unittest.TestCase):
@@ -29,6 +29,23 @@ class Tests(unittest.TestCase):
         for q in (0, 1, 1.5, 2):
             self.assertAlmostEqual(hill(np.array([3, 0, 3, 3]), q), 3)
         self.assertAlmostEqual(hill(np.array([1, 1, 2]), 2), 8/3)
+
+    def test_profiles(self):
+        counts = np.array([3, 5, 1, 0, 3])
+        orders = np.array([0., .5, 1., 1.2, 2., 3.])
+        expected = [hill(counts, q) for q in orders]
+        np.testing.assert_allclose(profile(counts, orders), expected)
+        fixed = subsample(counts, 12, orders, 50, np.random.default_rng(42))
+        np.testing.assert_allclose(fixed, np.tile(expected, (3, 1)))
+
+    def test_seed_and_row_order(self):
+        x = np.array([1, 2, 0, 4, 3])
+        q = np.arange(4)
+        a = subsample(x, 4, q, 100, np.random.default_rng(42))
+        b = subsample(x[::-1], 4, q, 100, np.random.default_rng(42))
+        np.testing.assert_array_equal(a, b)
+        self.assertTrue(np.all(np.diff(a, axis=0) >= 0))
+        self.assertTrue(np.all((a >= 1) & (a <= 4)))
 
     def test_euler(self):
         self.assertGreater(distance(1, 1, 0), 2)
