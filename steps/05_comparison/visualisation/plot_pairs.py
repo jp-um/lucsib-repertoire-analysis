@@ -105,7 +105,7 @@ def distance(r, s, common):
 
 def panel(number, title, caption, names):
     fig = plt.figure(figsize=(10.5, 7.2))
-    fig.text(.07, .936, f"LUCSIB    /    PAIRED CDR3     •     {number:02d} / 05",
+    fig.text(.07, .936, f"LUCSIB    /    PAIRED CDR3     •     FIGURE {number:02d}",
              color=GRAY, weight="bold", size=10)
     for i, name in enumerate(names):
         fig.text(.72 + .12*i, .936, name, color=COLORS[i], weight="bold")
@@ -272,7 +272,137 @@ def abundance_panels(pdf, out, x, names, stats):
            "Both axes use log scales. Shaded margins in A separate zero counts. Above the line, the share is higher in " + b + ".")
 
 
-def plot(x, names, out, draws=2000, seed=42):
+BINS = [1, 2, 5, 10, 20, 50, 100, 200]
+BIN_NAMES = ["1", "2", "3–5", "6–10", "11–20", "21–50", "51–100", "101–200", "201+"]
+
+
+def mapping_data(path, columns, csv_digest):
+    """Read the verified mapping output or a de-identified aggregate summary."""
+    if path.is_file():
+        data = json.loads(path.read_text())
+    else:
+        info = json.loads((path / "summary.json").read_text())
+        table = path / "cdr3_summary.tsv"
+        if hashlib.sha256(table.read_bytes()).hexdigest() != info["output_sha256"][table.name]:
+            raise ValueError("Mapping output digest mismatch")
+        if info["alignments_with_multiple_cdr3"]:
+            raise ValueError("Resolve ambiguous reverse mappings before making Figure 6")
+        bins = [0] * len(BIN_NAMES)
+        group = {k: [0, 0, 0] for k in ("all", "partial", "none")}
+        sizes = []
+        with table.open(newline="") as stream:
+            for row in csv.DictReader(stream, delimiter="\t"):
+                u, s = int(row["variants_union"]), int(row["variants_shared"])
+                if not 0 <= s <= u or u == 0:
+                    raise ValueError("Invalid variant counts")
+                sizes.append(u)
+                bins[sum(u > limit for limit in BINS)] += 1
+                a, b = int(row["reads_A"]), int(row["reads_B"])
+                if a and b:
+                    key = "all" if s == u else "partial" if s else "none"
+                    group[key] = [v+w for v, w in zip(group[key], [1, a, b])]
+        aligned = info["paired_alignment"]
+        if sum(sizes) != aligned["union"]:
+            raise ValueError("Variant totals disagree")
+        data = dict(source="Step 05 mapping", columns=info["samples"],
+                    input_sha256=info["input_sha256"]["CDR3s.csv"], bins=bins,
+                    maximum=max(sizes), groups=group, aligned_pairs=sum(sizes),
+                    aligned_shared=aligned["shared"], aligned_reads=aligned["shared_reads"],
+                    top10=sum(sorted(sizes, reverse=True)[:10]))
+    if data["columns"] != columns or data["input_sha256"] != csv_digest:
+        raise ValueError("Mapping and plotted CSV must have identical sample order and digest")
+    return data
+
+
+def partitions(data, stats):
+    groups = data["groups"]
+    totals = [sum(groups[k][i] for k in ("all", "partial", "none")) for i in range(3)]
+    if totals != [stats["shared"], *stats["shared_reads"]]:
+        raise ValueError("Shared pair or read totals disagree")
+    if len(data["bins"]) != len(BIN_NAMES) or sum(data["bins"]) != stats["union"]:
+        raise ValueError("Variant histogram does not reconcile")
+    reads = []
+    for i, total in enumerate(stats["totals"]):
+        aligned = data["aligned_reads"][i]
+        shared = stats["shared_reads"][i]
+        if not groups["all"][i+1] <= aligned <= shared-groups["none"][i+1] <= total:
+            raise ValueError("Inconsistent alignment support")
+        reads.append([aligned, shared-aligned, total-shared])
+    return np.array(reads)
+
+
+def mapping_figure(pdf, out, names, data, stats):
+    from matplotlib.patches import FancyBboxPatch
+    reads = partitions(data, stats)
+    g = data["groups"]
+    n = stats["shared"]
+    matched = g["all"][0] + g["partial"][0]
+    teal, gold, slate = "#006e70", "#f0bb60", "#405b76"
+    fig, flow = panel(6, "What changes when we compare VH and VL?",
+                      "A variant is one distinct pair of aligned VH and VL amino acid sequences within a CDR3 pair.", names)
+    flow.set_position([.065, .42, .555, .31])
+    flow.set(xlim=(0, 1), ylim=(0, 1))
+    flow.axis("off")
+    flow.text(0, .96, "A   Which CDR3 pairs share variants?", weight="bold", size=13)
+
+    def box(x, y, w, h, label, fill):
+        flow.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.008,rounding_size=0.025",
+                                      facecolor=fill, edgecolor="none"))
+        flow.text(x+w/2, y+h/2, label, ha="center", va="center", size=10, weight="bold")
+
+    def arrow(start, end):
+        flow.annotate("", end, start, arrowprops=dict(arrowstyle="->", color=GRAY, lw=1.4))
+
+    box(.21, .71, .58, .16, f"{n:,} shared CDR3 pairs", "#e0eaf4")
+    arrow((.42, .71), (.30, .56))
+    arrow((.61, .71), (.80, .56))
+    box(.015, .365, .56, .19, f"{matched:,} with a common variant\n{data['aligned_shared']:,} shared VH–VL pairs", "#c5e9e3")
+    box(.635, .365, .35, .19, f"{g['none'][0]:,} with no\ncommon variant", "#fce4c1")
+    arrow((.24, .36), (.15, .20))
+    arrow((.36, .36), (.46, .20))
+    box(.01, .01, .27, .18, f"All variants\nshared ({g['all'][0]:,})", "#e3f4ef")
+    box(.32, .01, .27, .18, f"Some variants\nshared ({g['partial'][0]:,})", "#e3f4ef")
+    flow.text(.81, .10, f"{names[0]}  {g['none'][1]:,} reads\n{names[1]}  {g['none'][2]:,} reads",
+              ha="center", va="center", size=10, color=GRAY)
+    fig.text(.067, .363, "B   Share of all reads", weight="bold", size=13)
+    ax = fig.add_axes([.148, .203, .454, .135])
+    ax.set(xlim=(0, 100), ylim=(-.5, 1.5))
+    ax.axis("off")
+    for i, row in enumerate(reads):
+        ax.text(-2, 1-i, names[i], ha="right", va="center", weight="bold", size=10)
+        left = 0
+        for j, width in enumerate(100*row/row.sum()):
+            ax.barh(1-i, width, left=left, color=[teal, gold, slate][j], height=.75)
+            if width >= 13:
+                ax.text(left+width/2, 1-i, f"{width:.1f}%", ha="center", va="center",
+                        color=INK if j == 1 else "white", weight="bold", size=10)
+            left += width
+    for j, label in enumerate(["Shared VH–VL pair", "Shared CDR3 pair, sample-specific VH–VL variant",
+                               "CDR3 pair observed in one sample only"]):
+        fig.text(.068, .168-.031*j, "■", color=[teal, gold, slate][j], size=11)
+        fig.text(.091, .168-.031*j, label, size=9.5)
+    fig.text(.645, .718, "C   Variants per CDR3 pair", weight="bold", size=13)
+    fig.text(.645, .672, "Distinct CDR3 pairs (log scale)", color=GRAY, size=10)
+    hist = fig.add_axes([.73, .245, .196, .392])
+    hist.set_xscale("log")
+    hist.set_xlim(.6, 5*max(data["bins"]))
+    hist.set_axisbelow(True)
+    hist.grid(axis="x", color=GRID)
+    hist.set_yticks(range(len(BIN_NAMES)), BIN_NAMES, fontsize=9)
+    hist.invert_yaxis()
+    hist.xaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
+    hist.minorticks_off()
+    for i, count in enumerate(data["bins"]):
+        if count:
+            hist.barh(i, count-.6, left=.6, color=slate if i else teal, height=.54)
+        hist.text(max(.7, count*1.14), i, f"{count:,}", va="center", size=9, weight="bold")
+    fig.text(.645, .156, f"Maximum   {data['maximum']:,} variants", weight="bold", size=10)
+    fig.text(.645, .107, f"Top ten pairs account for {data['top10']/data['aligned_pairs']:.1%} of variants.", size=9)
+    export(pdf, out, fig, "06_mapping",
+           "Differences between alignments may reflect biological variation, read errors or alignment coverage.")
+
+
+def plot(x, names, out, draws=2000, seed=42, mapping=None):
     out.mkdir(exist_ok=True, parents=True)
     totals = x.sum(0)
     richness = (x > 0).sum(0)
@@ -289,6 +419,9 @@ def plot(x, names, out, draws=2000, seed=42):
                  morisita_horn=2*np.dot(p[:, 0], p[:, 1])/np.sum(p*p),
                  common_depth=n, rarefied=matched,
                  hill_q012=[[float(hill(v, q)) for q in range(3)] for v in x.T])
+    if mapping is not None:
+        partitions(mapping, stats)
+        stats["mapping"] = mapping
     with PdfPages(out / "paired_CDR3_figures.pdf") as pdf:
         fig, ax = panel(1, "Exact overlap of paired CDR3 sequences",
                         f"{len(x):,} distinct pairs   •   {both:,} shared   •   Jaccard similarity {both/len(x):.2%}", names)
@@ -358,6 +491,8 @@ def plot(x, names, out, draws=2000, seed=42):
 
         diversity_panels(pdf, out, x, names, stats, draws, seed)
         abundance_panels(pdf, out, x, names, stats)
+        if mapping is not None:
+            mapping_figure(pdf, out, names, mapping, stats)
     return stats
 
 
@@ -369,11 +504,13 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--draws", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--mapping", type=Path, help="Mapping output directory or aggregate JSON for Figure 6")
     args = parser.parse_args()
     if args.draws < 1 or args.seed < 0:
         parser.error("Use positive draws and a non-negative seed")
     data = read_counts(args.csv, args.columns)
-    report = plot(data, args.labels, args.out, args.draws, args.seed)
+    mapping = mapping_data(args.mapping, args.columns, hashlib.sha256(args.csv.read_bytes()).hexdigest()) if args.mapping else None
+    report = plot(data, args.labels, args.out, args.draws, args.seed, mapping)
     report.update(columns=args.columns, input_sha256=hashlib.sha256(args.csv.read_bytes()).hexdigest(),
                   script_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                   python=platform.python_version(), numpy=np.__version__,
