@@ -49,3 +49,23 @@ a five-page PDF and metrics.json with software versions and SHA-256 digests.
 Bray-Curtis similarity is the sum of the minima of relative abundances.
 Morisita-Horn is twice the dot product divided by the sum of squared norms.
 These are descriptive sample comparisons. Figures 3 and 4B standardise depth. No biological replicates or inferential tests are assumed.
+
+## Optional Figure 6
+
+Add `--mapping "$MAP"` to the plotting command, where MAP is the directory
+produced by ../sequence_mapping/map_cdr3_vhvl.py. Use the same CSV bytes
+and sample order. The script checks the reference digest, summary table
+digest and read counts. It stops if an alignment has multiple paired
+CDR3 annotations. Use a fresh output directory to avoid mixing runs.
+
+Panel A groups shared pairs by whether all, some or none of their observed
+alignment variants occur in both samples. Panel B partitions reads by
+alignment sharing, CDR3-only sharing and single-sample CDR3s. Panel C bins
+the number of unique aligned pairs per CDR3 across the union.
+A variant describes an observed alignment and need not be a distinct clone.
+
+When only aggregate counts are available, --mapping also accepts a JSON
+file with the same keys as metrics.json's mapping object. Group arrays
+contain pair count, reads A and reads B. Aggregate mode checks totals and
+the CDR3 digest but cannot audit the original mapping associations.
+Prefer the mapping directory when available.
