@@ -125,7 +125,154 @@ def export(pdf, out, fig, stem, note):
     plt.close(fig)
 
 
-def plot(x, names, out):
+def profile(counts, orders):
+    """Use a frequency table so repeated counts are handled only once."""
+    values, freq = np.unique(counts[counts > 0], return_counts=True)
+    p = values / counts.sum()
+    result = np.empty(len(orders))
+    mask = orders != 1
+    powers = orders[mask]
+    result[mask] = ((p[None, :] ** powers[:, None]) @ freq) ** (1 / (1 - powers))
+    result[~mask] = np.exp(-np.dot(freq * p, np.log(p)))
+    return result
+
+
+def subsample(x, depth, orders, draws, rng):
+    """Pointwise 2.5%, median and 97.5% for finite-sample rarefaction."""
+    counts = np.sort(x[x > 0])
+    if depth == counts.sum():
+        return np.tile(profile(counts, orders), (3, 1))
+    curves = np.empty((draws, len(orders)))
+    for i in range(draws):
+        sample = rng.multivariate_hypergeometric(counts, depth, method="marginals")
+        curves[i] = profile(sample, orders)
+    return np.percentile(curves, [2.5, 50, 97.5], axis=0)
+
+
+def diversity_panels(pdf, out, x, names, stats, draws, seed):
+    n = stats["common_depth"]
+    orders = np.linspace(0, 3, 151)
+    rng = np.random.default_rng(seed)
+    full = np.array([profile(v, orders) for v in x.T])
+    bands = np.array([subsample(v, n, orders, draws, rng) for v in x.T])
+    stats["subsampling"] = dict(seed=seed, draws=draws, depth=n,
+                                quantiles=[.025, .5, .975],
+                                hill_q012=bands[:, :, [0, 50, 100]].tolist())
+    fig, ax = panel(4, "How abundance changes the diversity ranking",
+                    "Higher orders give more weight to common pairs. Both panels use the same logarithmic scale.", names)
+    ax.set_position([.097, .357, .383, .325])
+    other = fig.add_axes([.56, .357, .383, .325], sharey=ax)
+    for j, (axis, curves, title) in enumerate([
+        (ax, full, "A   Observed depths"),
+        (other, bands[:, 1], f"B   Matched depth of {n:,} reads")
+    ]):
+        axis.set_axisbelow(True)
+        axis.grid(False)
+        axis.grid(axis="y", color=GRID)
+        for q in range(3):
+            axis.axvline(q, ls=":", lw=1.3, color="#91a2ae")
+        axis.set_title(title, loc="left", fontsize=13, weight="bold", color=INK, pad=12)
+        for i, y in enumerate(curves):
+            if j:
+                axis.fill_between(orders, bands[i, 0], bands[i, 2], color=COLORS[i], alpha=.25)
+            axis.plot(orders, y, color=COLORS[i], lw=2)
+            axis.scatter([0, 1, 2], y[[0, 50, 100]], color=COLORS[i], s=34, zorder=4)
+        axis.set(yscale="log", xlim=(-.06, 3.04), xticks=[0, 1, 2, 3])
+        axis.yaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
+        axis.set_xlabel("Diversity order (q)", fontsize=10)
+        for i, label in enumerate(["q = 0\nRichness", "q = 1\nEffective Shannon", "q = 2\nInverse Simpson"]):
+            xpos = [.215, .328, .441][i] + .463*j
+            fig.text(xpos, .221, label, size=8.7, ha="center", color=GRAY)
+            for k, row in enumerate(curves):
+                value = row[i*50]
+                fig.text(xpos, .187-.033*k, f"{value:,.1f}" if i else f"{value:,.0f}", ha="center", size=10,
+                         weight="bold", color=COLORS[k])
+        for k, name in enumerate(names):
+            fig.text(.09+.463*j, .187-.033*k, name, size=10, color=COLORS[k], weight="bold")
+    ax.set_ylabel("Effective number of pairs")
+    def difference(q):
+        return hill(x[:, 0], q) - hill(x[:, 1], q)
+    if difference(1)*difference(2) < 0:
+        q = brentq(difference, 1, 2)
+        stats["crossing_q_1_to_2"] = q
+        ax.annotate(f"Crossing at q ≈ {q:.3f}", (q, hill(x[:, 0], q)),
+                    xytext=(.51, .79), textcoords="axes fraction", fontsize=10,
+                    arrowprops=dict(arrowstyle="->", color=GRAY))
+    export(pdf, out, fig, "04_hill",
+           f"B shows medians and pointwise 95% ranges from {draws:,} subsamples without replacement.\n"
+           "The smaller sample stays fixed. Shading reflects subsampling variation only.")
+
+
+def marker_area(m):
+    return 23 + 43 * np.log10(m)
+
+
+def abundance_panels(pdf, out, x, names, stats):
+    a, b = names
+    purple = "#684193"
+    values, freq = np.unique(x, axis=0, return_counts=True)
+    both = (values > 0).all(1)
+    pct = values / x.sum(0) * 100
+    fig, ax = panel(5, "Relative abundance of paired CDR3 sequences",
+                    "Each marker groups pairs with identical counts in both samples. The dashed line marks equal shares of reads.", names)
+    ax.set_position([.101, .292, .355, .387])
+    zoom = fig.add_axes([.58, .292, .355, .387])
+    for j, axis in enumerate([ax, zoom]):
+        axis.set_title([f"A   All {len(x):,} pairs", f"B   {stats['shared']:,} shared pairs"][j],
+                       pad=12, color=INK, weight="bold", fontsize=13, loc="left")
+        if j and not both.any():
+            axis.axis("off")
+            axis.text(.5, .5, "No shared pairs", ha="center")
+            continue
+        keep = both if j else np.ones(len(freq), dtype=bool)
+        vals = pct[keep]
+        sizes = freq[keep]
+        lower = np.log10(vals[vals > 0].min())
+        upper = np.log10(vals.max())
+        limits = []
+        axis.set_axisbelow(True)
+        axis.grid(color=GRID, lw=.7)
+        coords = []
+        for i, dim in enumerate([axis.xaxis, axis.yaxis]):
+            positive = vals[:, i][vals[:, i] > 0]
+            lo = np.log10(positive.min()) if j else lower
+            hi = np.log10(positive.max()) if j else upper
+            ticks = list(range(int(np.ceil(lo-.08)), int(np.floor(hi+.08))+1))
+            if not ticks:
+                ticks = [round(lo, 1)]
+            labels = [f"{10.**k:.3g}" for k in ticks]
+            zero = lo - 1
+            if not j:
+                span = axis.axvspan if i == 0 else axis.axhspan
+                span(zero-.42, zero+.42, color=["#fcece1", "#def2f0"][i], zorder=0)
+                ticks.insert(0, zero)
+                labels.insert(0, "0")
+            dim.set_ticks(ticks, labels)
+            dim.set_tick_params(labelsize=9)
+            limits.append((lo-.22 if j else zero-.42, hi+.23))
+            coords.append(np.log10(vals[:, i], out=np.full(len(vals), zero), where=vals[:, i]>0))
+        diag = [max(limits[0][0], limits[1][0], lower-.14), min(limits[0][1], limits[1][1])]
+        axis.plot(diag, diag, ls="--", color=GRAY, lw=1.15)
+        hues = np.where(vals[:, 0] == 0, COLORS[1], np.where(vals[:, 1] == 0, COLORS[0], purple))
+        axis.scatter(*coords, s=marker_area(sizes), c=hues, alpha=.86, edgecolor="white", linewidth=.5)
+        axis.set(xlim=limits[0], ylim=limits[1], xlabel=f"{a} (% of reads)", ylabel=f"{b} (% of reads)")
+    for pos, label, color in zip([.098, .373, .635],
+            [f"{a} only   {stats['exclusive'][0]:,}", f"{b} only   {stats['exclusive'][1]:,}",
+             f"Shared   {stats['shared']:,} pairs at {both.sum():,} positions"], [*COLORS, purple]):
+        fig.text(pos, .171, label, weight="bold", size=10.5, color=color)
+    key = fig.add_axes([.095, .087, .83, .06])
+    key.axis("off")
+    key.set(xlim=(0, 1), ylim=(0, 1))
+    key.text(0, .5, "Pairs per marker", va="center", size=10)
+    for i, count in enumerate([1, 10, 100, 1000]):
+        pos = .24 + i*.18
+        key.scatter(pos, .5, s=marker_area(count), c=GRAY)
+        key.text(pos+.025, .5, f"{count:,}", va="center", size=10)
+    export(pdf, out, fig, "05_abundance",
+           "Both axes use log scales. Shaded margins in A separate zero counts. Above the line, the share is higher in " + b + ".")
+
+
+def plot(x, names, out, draws=2000, seed=42):
     out.mkdir(exist_ok=True, parents=True)
     totals = x.sum(0)
     richness = (x > 0).sum(0)
@@ -209,42 +356,8 @@ def plot(x, names, out):
         export(pdf, out, fig, "03_rarefaction",
                "Sampling without replacement. Dashed lines mark the common depth. Panel B shows rounded endpoint estimates.")
 
-        fig, ax = panel(4, "Diversity as abundance gains weight",
-                        "Order 0 counts distinct pairs. Order 1 is effective Shannon diversity. Order 2 is inverse Simpson diversity.", names)
-        orders = np.linspace(0, 3, 301)
-        for i, v in enumerate(x.T):
-            ax.plot(orders, [hill(v, q) for q in orders], color=COLORS[i], lw=2.6)
-            ax.scatter([0, 1, 2], stats["hill_q012"][i], s=48, color=COLORS[i])
-        ax.set(yscale="log", xlabel="Diversity order (q)", ylabel="Effective number of pairs (log scale)")
-        ax.yaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
-        note = "Full sample depths. Larger q places more weight on abundant pairs."
-        diff = lambda q: hill(x[:, 0], q) - hill(x[:, 1], q)
-        if diff(1)*diff(2) < 0:
-            q = brentq(diff, 1, 2)
-            stats["crossing_q_1_to_2"] = q
-            ax.annotate(f"Equal diversity at q ≈ {q:.2f}", (q, hill(x[:, 0], q)),
-                        xytext=(20, 85), textcoords="offset points", arrowprops=dict(arrowstyle="->", color=GRAY))
-        export(pdf, out, fig, "04_hill", note)
-
-        fig, ax = panel(5, "Relative abundance of every observed pair",
-                        "The diagonal marks equal abundance. Zero counts occupy separate margins outside the log scales.", names)
-        unique, freq = np.unique(x, axis=0, return_counts=True)
-        pct = unique / totals * 100
-        low = int(np.floor(np.log10(pct[pct > 0].min())))
-        high = max(low+1, int(np.ceil(np.log10(pct.max()))))
-        zero = low - 1
-        u, v = np.log10(pct, out=np.full_like(pct, zero), where=pct > 0).T
-        ax.axvspan(zero-.48, zero+.48, color="#edf2f5")
-        ax.axhspan(zero-.48, zero+.48, color="#edf2f5")
-        ax.plot([low, high], [low, high], color=GRAY, lw=1, ls="--")
-        hues = np.where(u == zero, COLORS[1], np.where(v == zero, COLORS[0], "#67449b"))
-        ax.scatter(u, v, s=27+32*np.log10(freq), c=hues, alpha=.85, edgecolor="white", linewidth=.45)
-        ticks = np.arange(zero, high+1)
-        for axis in (ax.xaxis, ax.yaxis):
-            axis.set_ticks(ticks, ["0"] + [f"{10.**k:g}" for k in ticks[1:]])
-        ax.set(xlim=(zero-.48, high+.2), ylim=(zero-.48, high+.2),
-               xlabel=f"{a} (% of reads)", ylabel=f"{b} (% of reads)")
-        export(pdf, out, fig, "05_abundance", "Purple marks shared pairs. Identical count combinations share one marker. Area increases with log multiplicity.")
+        diversity_panels(pdf, out, x, names, stats, draws, seed)
+        abundance_panels(pdf, out, x, names, stats)
     return stats
 
 
@@ -254,9 +367,13 @@ if __name__ == "__main__":
     parser.add_argument("--columns", nargs=2, required=True)
     parser.add_argument("--labels", nargs=2, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--draws", type=int, default=2000)
+    parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
+    if args.draws < 1 or args.seed < 0:
+        parser.error("Use positive draws and a non-negative seed")
     data = read_counts(args.csv, args.columns)
-    report = plot(data, args.labels, args.out)
+    report = plot(data, args.labels, args.out, args.draws, args.seed)
     report.update(columns=args.columns, input_sha256=hashlib.sha256(args.csv.read_bytes()).hexdigest(),
                   script_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                   python=platform.python_version(), numpy=np.__version__,
