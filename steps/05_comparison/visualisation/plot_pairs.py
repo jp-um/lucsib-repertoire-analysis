@@ -181,15 +181,33 @@ def plot(x, names, out):
 
         fig, ax = panel(3, "Expected richness at equal sampling depth",
                         f"At {n:,} reads     •     {a}  {matched[0]:,.2f} pairs     •     {b}  {matched[1]:,.2f} pairs", names)
-        ax.axvline(n, ls="--", color=GRAY, lw=1.2)
-        for i, v in enumerate(x.T):
-            k = np.unique(np.r_[np.linspace(0, totals[i], 501, dtype=int), n])
-            ax.plot(k, rare(v, k), lw=2.6, color=COLORS[i])
-            ax.scatter([n], [matched[i]], color=COLORS[i], zorder=4, s=60)
-        ax.set(xlabel="Reads sampled without replacement", ylabel="Expected distinct pairs", xlim=(0, max(totals)*1.025), ylim=(0, max(richness)*1.06))
-        for axis in (ax.xaxis, ax.yaxis):
-            axis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
-        export(pdf, out, fig, "03_rarefaction", "The dashed line marks the smaller sample size. Each curve ends at the observed depth of that sample.")
+        ax.set_position([.105, .21, .355, .465])
+        zoom = fig.add_axes([.57, .21, .36, .465])
+        ax.set_ylabel("Expected distinct pairs")
+        for axis, depth, peak, title in [
+            (ax, max(totals), max(richness), "A   Full sampling range"),
+            (zoom, n, max(matched), "B   Common sampling range")
+        ]:
+            axis.set_title(title, loc="left", weight="bold", color=INK, pad=12)
+            axis.set_axisbelow(True)
+            axis.grid(color=GRID, lw=.7)
+            axis.axvline(n, ls="--", color=GRAY, lw=1.2)
+            for i, v in enumerate(x.T):
+                end = min(depth, totals[i])
+                k = np.unique(np.r_[np.linspace(0, end, 501, dtype=int), n])
+                axis.plot(k, rare(v, k), lw=2.3, color=COLORS[i])
+                axis.scatter([n], [matched[i]], color=COLORS[i], zorder=4, s=48)
+                if axis is zoom:
+                    offset = 9 if i == matched.index(max(matched)) else -34
+                    axis.annotate(f"{names[i]}  {matched[i]:,.0f}", (n, matched[i]),
+                                  xytext=(-6, offset), textcoords="offset points",
+                                  ha="right", color=COLORS[i], weight="bold", size=10)
+            axis.set(xlabel="Reads sampled", xlim=(0, depth*1.04), ylim=(0, peak*1.15))
+            for ticks in (axis.xaxis, axis.yaxis):
+                ticks.set_major_locator(mpl.ticker.MaxNLocator(nbins=5, integer=True))
+                ticks.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
+        export(pdf, out, fig, "03_rarefaction",
+               "Sampling without replacement. Dashed lines mark the common depth. Panel B shows rounded endpoint estimates.")
 
         fig, ax = panel(4, "Diversity as abundance gains weight",
                         "Order 0 counts distinct pairs. Order 1 is effective Shannon diversity. Order 2 is inverse Simpson diversity.", names)
