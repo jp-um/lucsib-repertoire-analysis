@@ -28,13 +28,24 @@ a five-page PDF and metrics.json with software versions and SHA-256 digests.
 3. Rarefaction sums inclusion probabilities under sampling without replacement
    across distinct pairs up to the observed depth. Each probability is
    1 minus choose(N - count, depth) / choose(N, depth).
-4. Hill numbers use observed proportions at full depth and the exponential
-   of Shannon entropy at order one. A sign change between orders one and
-   two triggers a numerical crossing estimate.
+4. Panel A uses the observed proportions, with exponential Shannon entropy
+   at order one. A sign change between orders one and two triggers a
+   numerical crossing estimate. Panel B standardises to the smaller read
+   count. The smaller sample is fixed. For the larger sample we draw
+   without replacement using the multivariate hypergeometric distribution.
+   Sorting positive counts before sampling makes results independent of row
+   order. Defaults are --draws 2000 and --seed 42. Each draw gives a
+   complete profile on q = 0 to 3 at intervals of 0.02. The line and band
+   show the median and pointwise 2.5th to 97.5th percentiles over draws.
+   These describe variation under subsampling of this dataset only.
+   Figure 3 uses exact expectations, which can differ from the median at q = 0.
+   The subsampling.hill_q012 array in metrics.json is indexed by sample,
+   percentile, then order (0, 1, 2).
 5. The scatter plot includes all pairs present on either side. Margins represent
    zero counts separately. Equal count combinations are aggregated.
+   Panel B enlarges the shared pairs using the same full-sample denominators.
+   Marker area in points squared is 23 + 43 log10(number of pairs).
 
 Bray-Curtis similarity is the sum of the minima of relative abundances.
 Morisita-Horn is twice the dot product divided by the sum of squared norms.
-These are descriptive sample comparisons. Only the rarefaction analysis
-standardises depth. No biological replicates or inferential tests are assumed.
+These are descriptive sample comparisons. Figures 3 and 4B standardise depth. No biological replicates or inferential tests are assumed.
