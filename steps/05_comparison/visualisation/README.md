@@ -69,3 +69,24 @@ file with the same keys as metrics.json's mapping object. Group arrays
 contain pair count, reads A and reads B. Aggregate mode checks totals and
 the CDR3 digest but cannot audit the original mapping associations.
 Prefer the mapping directory when available.
+
+## Optional Figure 7
+
+Use --quality quality.json together with --mapping. This plots aggregate
+diagnostics from the annotation audit. It does not filter the sequences.
+The private JSON input and plotted metrics accompany the figure bundle.
+All ordered arrays use the same sample order as --columns. Include
+columns, input_sha256, minimum_reads (positive nested thresholds),
+eligible_pairs, rho (Spearman rank correlations of read count with
+variant count), variants and singletons (each array indexed by sample
+then threshold). Counts of variants use the exact aligned VH/VL pair.
+Singletons are determined within each sample, before pooling.
+
+Supply annotation row counts for records, complete, productive, both,
+incomplete_vh, incomplete_vl, inconsistent_start_vh,
+incomplete_and_inconsistent_vh, vh_under_100 and vh_under_70.
+The pooled object includes the combined row counts for these fields and
+the deduplicated alignment count in variants. These row checks assume
+disjoint record sets between samples. Totals and eligible subset sizes
+are checked. The correlations and flags cannot be reconstructed from a
+CDR3 table alone. Record their source with the input summary.
