@@ -1,4 +1,4 @@
-"""Generate five figures from two Step 04 count columns. See README.md."""
+"""Generate five to seven figures from two Step 04 count columns. See README.md."""
 import argparse
 import csv
 import hashlib
@@ -399,10 +399,78 @@ def mapping_figure(pdf, out, names, data, stats):
     fig.text(.645, .156, f"Maximum   {data['maximum']:,} variants", weight="bold", size=10)
     fig.text(.645, .107, f"Top ten pairs account for {data['top10']/data['aligned_pairs']:.1%} of variants.", size=9)
     export(pdf, out, fig, "06_mapping",
-           "Differences between alignments may reflect biological variation, read errors or alignment coverage.")
+           "Alignment differences may reflect biology, read errors or coverage. Counts come from the mapping summary.")
 
 
-def plot(x, names, out, draws=2000, seed=42, mapping=None):
+def validate_quality(q, x, mapping):
+    """Check reported aggregates against paired observations and mapping totals."""
+    if mapping is None or any(q[k] != mapping[k] for k in ("input_sha256", "columns")):
+        raise ValueError("Quality summary needs a matching mapping and sample order")
+    pooled = q["pooled"]
+    for field in ("records", "complete", "productive", "both", "incomplete_vh",
+                  "incomplete_vl", "inconsistent_start_vh", "incomplete_and_inconsistent_vh",
+                  "vh_under_100", "vh_under_70"):
+        if sum(q[field]) != pooled[field]:
+            raise ValueError(f"Check record totals for {field}")
+    if pooled["variants"] != mapping["aligned_pairs"] or sum(r[0] for r in q["variants"]) != (
+            pooled["variants"] + mapping["aligned_shared"]):
+        raise ValueError("Inconsistent distinct alignment counts")
+    for i, v in enumerate(x.T):
+        n, c, p, both = [q[k][i] for k in ("records", "complete", "productive", "both")]
+        if not (0 < n <= v.sum() and max(0, c+p-n) <= both <= min(c, p) <= max(c, p) <= n):
+            raise ValueError("Invalid annotation partition")
+        if not max(q["incomplete_vh"][i], q["incomplete_vl"][i]) <= n-c <= (
+                q["incomplete_vh"][i]+q["incomplete_vl"][i]):
+            raise ValueError("Inconsistent chain completeness")
+        for j, depth in enumerate(q["minimum_reads"]):
+            if (v >= depth).sum() != q["eligible_pairs"][i][j]:
+                raise ValueError("CDR3 abundance subsets disagree")
+            if not (0 <= q["singletons"][i][j] <= q["variants"][i][j] <= v[v >= depth].sum()
+                    and abs(q["rho"][i][j]) <= 1):
+                raise ValueError("Invalid frequency or correlation")
+
+
+def quality_figure(pdf, out, names, q):
+    fig, ax = panel(7, "What would a completeness filter remove?",
+                    "Productivity and completeness are separate flags. These checks leave the original comparison unchanged.", names)
+    ax.set_position([.099, .49, .364, .185])
+    right = fig.add_axes([.57, .49, .36, .185])
+    positions = np.arange(len(q["minimum_reads"]))
+    for j, axis in enumerate([ax, right]):
+        axis.set_axisbelow(True)
+        axis.grid(False)
+        axis.grid(axis="y", color=GRID)
+        axis.set_xticks(positions, q["minimum_reads"])
+        axis.set_xlabel("Minimum reads per CDR3 pair", fontsize=10)
+        axis.set_title(["A   Read count vs variant count", "B   Variants seen once"][j],
+                       pad=12, color=INK, fontsize=12, weight="bold", loc="left")
+        for i in range(2):
+            vals = (100*np.asarray(q["singletons"][i])/q["variants"][i]
+                    if j else q["rho"][i])
+            axis.plot(positions, vals, marker=["o", "s"][i], color=COLORS[i], lw=2, ms=5)
+    ax.set(ylabel="Spearman ρ", ylim=(.82, 1.01), yticks=[.85, .90, .95, 1])
+    right.set(ylabel="% of variants", ylim=(84, 96), yticks=[85, 90, 95])
+    fig.text(.068, .37, "A–B use nested subsets. More reads allow more variants to be observed. A correlation cannot establish the cause.",
+             color=GRAY, size=9.4)
+    fig.text(.068, .311, "C   Annotation records retained under each rule", weight="bold", size=12)
+    points = [.096, .299, .49, .664, .848]
+    for pos, label in zip(points, ["Sample", "Baseline", "Productive", "Complete", "Both flags"]):
+        fig.text(pos, .26, label, size=10, color=GRAY, ha="center" if pos != points[0] else "left")
+    for i, name in enumerate(names):
+        y = .217-i*.049
+        n = q["records"][i]
+        fig.text(points[0], y, name, weight="bold", color=COLORS[i])
+        fig.text(points[1], y, f"{n:,}", ha="center")
+        for pos, key in zip(points[2:], ["productive", "complete", "both"]):
+            k = q[key][i]
+            fig.text(pos, y, f"{k:,}  ({k/n:.1%})", ha="center",
+                     weight="bold" if key == "complete" else "normal")
+    fig.text(.068, .108, "C counts annotation records. A single record can represent multiple reads. Incompleteness mainly affects VH.", size=9.4)
+    export(pdf, out, fig, "07_quality",
+           "This page uses aggregate annotation and variant counts. Thresholds on the horizontal axes are categorical.")
+
+
+def plot(x, names, out, draws=2000, seed=42, mapping=None, quality=None):
     out.mkdir(exist_ok=True, parents=True)
     totals = x.sum(0)
     richness = (x > 0).sum(0)
@@ -422,8 +490,11 @@ def plot(x, names, out, draws=2000, seed=42, mapping=None):
     if mapping is not None:
         partitions(mapping, stats)
         stats["mapping"] = mapping
+    if quality is not None:
+        validate_quality(quality, x, mapping)
+        stats["quality"] = quality
     with PdfPages(out / "paired_CDR3_figures.pdf") as pdf:
-        fig, ax = panel(1, "Exact overlap of paired CDR3 sequences",
+        fig, ax = panel(1, "Exact overlap of paired CDR3 amino acid sequences",
                         f"{len(x):,} distinct pairs   •   {both:,} shared   •   Jaccard similarity {both/len(x):.2%}", names)
         ax.axis("off")
         ax.set_aspect("equal")
@@ -493,6 +564,8 @@ def plot(x, names, out, draws=2000, seed=42, mapping=None):
         abundance_panels(pdf, out, x, names, stats)
         if mapping is not None:
             mapping_figure(pdf, out, names, mapping, stats)
+        if quality is not None:
+            quality_figure(pdf, out, names, quality)
     return stats
 
 
@@ -505,12 +578,14 @@ if __name__ == "__main__":
     parser.add_argument("--draws", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--mapping", type=Path, help="Mapping output directory or aggregate JSON for Figure 6")
+    parser.add_argument("--quality", type=Path, help="QC summary JSON for Figure 7 (requires --mapping)")
     args = parser.parse_args()
     if args.draws < 1 or args.seed < 0:
         parser.error("Use positive draws and a non-negative seed")
     data = read_counts(args.csv, args.columns)
     mapping = mapping_data(args.mapping, args.columns, hashlib.sha256(args.csv.read_bytes()).hexdigest()) if args.mapping else None
-    report = plot(data, args.labels, args.out, args.draws, args.seed, mapping)
+    quality = json.loads(args.quality.read_text()) if args.quality else None
+    report = plot(data, args.labels, args.out, args.draws, args.seed, mapping, quality)
     report.update(columns=args.columns, input_sha256=hashlib.sha256(args.csv.read_bytes()).hexdigest(),
                   script_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                   python=platform.python_version(), numpy=np.__version__,
