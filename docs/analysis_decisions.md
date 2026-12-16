@@ -48,6 +48,19 @@ Use this file as the single record of the comparative analysis. Append a dated e
 
 **Next step.** Prepare Step 03 (scFv annotation). Unlike Step 02, this stage calls SeqKit. Check the image version discrepancy in DEC-018 before running it. The supplier’s processing settings and the provenance of the plasmid map remain open questions.
 
+### 14–16 December 2026 | Exp1 | Methods review
+
+- **14 December.** Completed Step 03 annotation. Checked the merged identifier set against the union of the source catalogues and reconciled sample counts with totals. Retain the environment information and warnings with the run logs.
+- **15 December.** Preserved literal sample names during R import and checked the headers against the sample list. Completed Step 04. Ran the [mapping checks](../steps/05_comparison/sequence_mapping/) against both collapsed tables. Reviewed completeness, productivity, support and sampling depth. Keep annotation records distinct from weighted read counts.
+- **16 December.** Verified that the three disjoint exports reconstruct the paired count table. Prepared the [figures](../steps/05_comparison/visualisation/) and methods report for internal review. Distinguish figures calculated from the count table from those drawn from aggregate summaries. Keep the results, correspondence and run configurations private under DEC-013.
+- **Review status.** Checked upstream processing provenance. Preserve original inputs and keep any future reprocessing separately versioned. Defer the optional cutoff comparison in DEC-003 pending team review. No new processing or team approval is recorded.
+
+**Pending agreement before Exp2–4**
+
+- Confirm exact ordered CDR3 matching as primary and aligned VH–VL matching as supplementary. Retain the singleton-inclusive baseline and report threshold sensitivity separately. Agree on completeness criteria and depth adjustment.
+- Decide whether harmonised processing is needed. Retain source-specific counts for the union in DEC-014 and agree on abundance weighting. Keep approximate matching separate under DEC-011.
+- Use batch-qualified identifiers. Document how rankings, ties and intersection display limits are handled. Review attribution and redistribution rights before importing third-party plotting code.
+
 ## Analysis decisions
 
 Each decision explains why an approach was chosen. An accepted decision does not imply that the corresponding experiment has been completed.
